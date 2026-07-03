@@ -236,6 +236,7 @@ namespace Ticketing.Application.Services
 
 				if(user.RefreshToken == null)
 					throw new BadCustomException(AuthMessages.UserAlreadyLoggedOut);
+
 				user.RefreshToken = null;
 				user.RefreshTokenExpiryTime = DateTime.UtcNow;
 
@@ -245,7 +246,9 @@ namespace Ticketing.Application.Services
 			}
 			catch(BadCustomException ex)
 			{
-				throw new BadCustomException(AuthMessages.UserLogoutFailed);
+
+				throw new BadCustomException(ex.Message);
+
 			}
 			catch(Exception ex)
 			{
