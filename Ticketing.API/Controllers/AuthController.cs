@@ -12,224 +12,147 @@ namespace Ticketing.API.Controllers
 {
 	[Route("api/[controller]")]
 	[ApiController]
-	public class AuthController : ControllerBase
+	public class AuthController : BaseController
 	{
 		private readonly IAuthService _authService;
-		private readonly APIResponse _apiResponse;
 
 		public AuthController(IAuthService authService)
 		{
 			_authService = authService;
-			_apiResponse = new APIResponse();
 		}
 
-
-		[ProducesResponseType(StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status400BadRequest)]
-		[ProducesResponseType(StatusCodes.Status401Unauthorized)]
-		[ProducesResponseType(StatusCodes.Status500InternalServerError)]
 		[Authorize(Roles = "SUPERADMIN")]
-		[HttpPost]
-		[Route("Register")]
-		public async Task<ActionResult<APIResponse>> Register([FromForm] RegisterRequest register)
+		[HttpPost("Register")]
+		public async Task<ActionResult<APIResponse>> Register([FromForm] RegisterRequest request)
 		{
-
 			try
 			{
 				if(!ModelState.IsValid)
 				{
-					_apiResponse.addError(ModelState.ToString());
-					_apiResponse.addWarning(ApiMessages.InvalidModelState);
-					return _apiResponse;
+					var errors = ModelState.Values
+						.SelectMany(x => x.Errors)
+						.Select(x => x.ErrorMessage);
+
+					return Fail("Validation Failed", HttpStatusCode.BadRequest);
 				}
 
-				var result = await _authService.Register(register);
+				var result = await _authService.Register(request);
 
-				_apiResponse.StatusCode = HttpStatusCode.Created;
-				_apiResponse.IsSuccess = true;
-				_apiResponse.data = result;
-				_apiResponse.Message = AuthMessages.UserRegisteredSuccessfully;
-				return _apiResponse;
+				return Success(result, AuthMessages.UserRegisteredSuccessfully, HttpStatusCode.Created);
 			}
 			catch(BadCustomException ex)
 			{
-				_apiResponse.StatusCode = HttpStatusCode.BadRequest;
-				_apiResponse.Message = ex.Message;
+				return Fail(ex.Message, HttpStatusCode.BadRequest);
 			}
-			catch(Exception)
+			catch(Exception ex)
 			{
-				_apiResponse.StatusCode = HttpStatusCode.InternalServerError;
-				_apiResponse.Message = ApiMessages.InternalServerError;
+				return Error(ex);
 			}
-
-			return Ok(_apiResponse);
-
 		}
 
-		[ProducesResponseType(StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status400BadRequest)]
-		[ProducesResponseType(StatusCodes.Status500InternalServerError)]
-		[HttpPost]
-		[Route("Login")]
-		public async Task<ActionResult<APIResponse>> Login([FromForm] LoginRequest login)
-		{
 
+		[HttpPost("Login")]
+		public async Task<ActionResult<APIResponse>> Login([FromForm] LoginRequest request)
+		{
 			try
 			{
-				if(!ModelState.IsValid)
-				{
-					_apiResponse.addError(ModelState.ToString());
-					_apiResponse.addWarning(ApiMessages.InvalidModelState);
-					return _apiResponse;
-				}
+				var result = await _authService.Login(request);
 
-				var result = await _authService.Login(login);
-
-				_apiResponse.StatusCode = HttpStatusCode.Created;
-				_apiResponse.IsSuccess = true;
-				_apiResponse.data = result;
-				_apiResponse.Message = AuthMessages.UserLoggedInSuccessfully;
-				return _apiResponse;
+				return Success(result, AuthMessages.UserLoggedInSuccessfully);
 			}
 			catch(BadCustomException ex)
 			{
-				_apiResponse.StatusCode = HttpStatusCode.BadRequest;
-				_apiResponse.Message = ex.Message;
+				return Fail(ex.Message, HttpStatusCode.BadRequest);
 			}
-			catch(Exception)
+			catch(Exception ex)
 			{
-				_apiResponse.StatusCode = HttpStatusCode.InternalServerError;
-				_apiResponse.Message = ApiMessages.InternalServerError;
+				return Error(ex);
 			}
-
-			return Ok(_apiResponse);
-
 		}
 
-		[ProducesResponseType(StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status400BadRequest)]
-		[ProducesResponseType(StatusCodes.Status500InternalServerError)]
-		[HttpPost]
-		[Route("RefreshToken")]
-		public async Task<ActionResult<APIResponse>> RefreshToken([FromBody] RefreshTokenRequest refreshToken)
-		{
 
+		[HttpPost("RefreshToken")]
+		public async Task<ActionResult<APIResponse>> RefreshToken([FromBody] RefreshTokenRequest request)
+		{
 			try
 			{
-				if(!ModelState.IsValid)
-				{
-					_apiResponse.addError(ModelState.ToString());
-					_apiResponse.addWarning(ApiMessages.InvalidModelState);
-					return _apiResponse;
-				}
+				var result = await _authService.RefreshToken(request);
 
-				var result = await _authService.RefreshToken(refreshToken);
-
-				_apiResponse.StatusCode = HttpStatusCode.OK;
-				_apiResponse.IsSuccess = true;
-				_apiResponse.data = result;
-				_apiResponse.Message = AuthMessages.TokenGeneratedSuccessfully;
-				return _apiResponse;
+				return Success(result, AuthMessages.TokenGeneratedSuccessfully);
 			}
 			catch(BadCustomException ex)
 			{
-				_apiResponse.StatusCode = HttpStatusCode.BadRequest;
-				_apiResponse.Message = ex.Message;
+				return Fail(ex.Message, HttpStatusCode.BadRequest);
 			}
-			catch(Exception)
+			catch(Exception ex)
 			{
-				_apiResponse.StatusCode = HttpStatusCode.InternalServerError;
-				_apiResponse.Message = ApiMessages.InternalServerError;
+				return Error(ex);
 			}
-
-			return Ok(_apiResponse);
-
 		}
 
-		[ProducesResponseType(StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status400BadRequest)]
-		[ProducesResponseType(StatusCodes.Status401Unauthorized)]
-		[ProducesResponseType(StatusCodes.Status500InternalServerError)]
+
 		[Authorize]
-		[HttpPost]
-		[Route("ChangePassword")]
-		public async Task<ActionResult<APIResponse>> ChangePassword([FromBody] ChangePasswordRequest changePassword)
+		[HttpPost("ChangePassword")]
+		public async Task<ActionResult<APIResponse>> ChangePassword([FromBody] ChangePasswordRequest request)
 		{
-
 			try
 			{
-				if(!ModelState.IsValid)
-				{
-					_apiResponse.addError(ModelState.ToString());
-					_apiResponse.addWarning(ApiMessages.InvalidModelState);
-					return _apiResponse;
-				}
+				var result = await _authService.ChangePassword(request);
 
-				var result = await _authService.ChangePassword(changePassword);
-
-				_apiResponse.StatusCode = HttpStatusCode.OK;
-				_apiResponse.IsSuccess = true;
-				_apiResponse.data = result;
-				_apiResponse.Message = AuthMessages.PasswordChangedSuccessfully;
-				return _apiResponse;
+				return Success(result, AuthMessages.PasswordChangedSuccessfully);
 			}
 			catch(BadCustomException ex)
 			{
-				_apiResponse.StatusCode = HttpStatusCode.BadRequest;
-				_apiResponse.Message = ex.Message;
+				return Fail(ex.Message);
 			}
-			catch(Exception)
+			catch(Exception ex)
 			{
-				_apiResponse.StatusCode = HttpStatusCode.InternalServerError;
-				_apiResponse.Message = ApiMessages.InternalServerError;
+				return Error(ex);
 			}
-
-			return Ok(_apiResponse);
-
 		}
 
-		[ProducesResponseType(StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status400BadRequest)]
-		[ProducesResponseType(StatusCodes.Status401Unauthorized)]
-		[ProducesResponseType(StatusCodes.Status500InternalServerError)]
+
+		[Authorize(Roles = "SUPERADMIN")]
+		[HttpPost("ResetPassword")]
+		public async Task<ActionResult<APIResponse>> ResetPassword([FromBody] ResetPasswordRequest request)
+		{
+			try
+			{
+				var result = await _authService.ResetPassword(request);
+
+				return Success(result, AuthMessages.PasswordResetSuccessfully);
+			}
+			catch(BadCustomException ex)
+			{
+				return Fail(ex.Message);
+			}
+			catch(Exception ex)
+			{
+				return Error(ex);
+			}
+		}
+
+
 		[Authorize]
-		[HttpPost]
-		[Route("Logout")]
+		[HttpPost("Logout")]
 		public async Task<ActionResult<APIResponse>> Logout()
 		{
-
 			try
 			{
-				if(!ModelState.IsValid)
-				{
-					_apiResponse.addError(ModelState.ToString());
-					_apiResponse.addWarning(ApiMessages.InvalidModelState);
-					return _apiResponse;
-				}
 				var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+
 				var result = await _authService.Logout(userId);
 
-				_apiResponse.StatusCode = HttpStatusCode.OK;
-				_apiResponse.IsSuccess = true;
-				_apiResponse.data = result;
-				_apiResponse.Message = AuthMessages.UserLoggedOutSuccessfully;
-				return _apiResponse;
+				return Success(result, AuthMessages.UserLoggedOutSuccessfully);
 			}
 			catch(BadCustomException ex)
 			{
-				_apiResponse.StatusCode = HttpStatusCode.BadRequest;
-				_apiResponse.Message = ex.Message;
+				return Fail(ex.Message);
 			}
-			catch(Exception)
+			catch(Exception ex)
 			{
-				_apiResponse.StatusCode = HttpStatusCode.InternalServerError;
-				_apiResponse.Message = ApiMessages.InternalServerError;
+				return Error(ex);
 			}
-
-			return Ok(_apiResponse);
-
 		}
-
-
 	}
 }

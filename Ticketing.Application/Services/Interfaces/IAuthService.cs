@@ -12,6 +12,8 @@ namespace Ticketing.Application.Services.Interfaces
 
 		Task<bool> ChangePassword(ChangePasswordRequest request);
 
+		Task<bool> ResetPassword(ResetPasswordRequest request);
+
 		Task<bool> Logout(string userId);
 	}
 }

@@ -1,10 +1,6 @@
 ﻿using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
-using Microsoft.IdentityModel.Tokens;
-using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Security.Cryptography;
-using System.Text;
 using Ticketing.Application.AuthModel;
 using Ticketing.Application.Constants;
 using Ticketing.Application.Exceptions;
@@ -18,17 +14,17 @@ namespace Ticketing.Application.Services
 		private readonly SignInManager<TicketingUser> _signInManager;
 		private readonly RoleManager<IdentityRole> _roleManager;
 		private readonly IImageService _imageService;
+		private readonly ITokenService _tokenService;
 		protected IConfiguration _config;
-		private TicketingUser TicketUser;
 
-		public AuthService(UserManager<TicketingUser> userManager, SignInManager<TicketingUser> signInManager, RoleManager<IdentityRole> roleManager, IConfiguration config, IImageService imageService)
+		public AuthService(UserManager<TicketingUser> userManager, SignInManager<TicketingUser> signInManager, RoleManager<IdentityRole> roleManager, IConfiguration config, IImageService imageService, ITokenService tokenService)
 		{
 			_userManager = userManager;
 			_signInManager = signInManager;
 			_roleManager = roleManager;
 			_config = config;
 			_imageService = imageService;
-			TicketUser = new TicketingUser();
+			_tokenService = tokenService;
 		}
 
 		public async Task<RegisterResponse> Register(RegisterRequest register)
@@ -38,58 +34,55 @@ namespace Ticketing.Application.Services
 				var user = await _userManager.FindByEmailAsync(register.Email);
 
 				if(user != null)
-				{
 					throw new BadCustomException(AuthMessages.EmailAlreadyExists);
-				}
-				TicketUser.FirstName = register.FirstName;
-				TicketUser.LastName = register.LastName;
-				TicketUser.Email = register.Email;
-				TicketUser.UserName = register.Email;
 
-				var IsRoleExists = await _roleManager.RoleExistsAsync(register.Role);
-				if(!IsRoleExists)
-				{
+				if(!await _roleManager.RoleExistsAsync(register.Role))
 					throw new BadCustomException(AuthMessages.RoleNotFound);
-				}
+
+				var ticketUser = new TicketingUser
+				{
+					FirstName = register.FirstName,
+					LastName = register.LastName,
+					Email = register.Email,
+					UserName = register.Email
+				};
+
 				if(register.ProfileImage != null)
 				{
-					TicketUser.ProfilePictureUrl =
+					ticketUser.ProfilePictureUrl =
 						await _imageService.UploadImageAsync(
 							register.ProfileImage,
 							"ProfileImages");
 				}
-				var result = await _userManager.CreateAsync(TicketUser, register.Password);
-				if(result.Succeeded)
-				{
 
-					await _userManager.AddToRoleAsync(TicketUser, register.Role);
-					return new RegisterResponse
-					{
-						UserId = TicketUser.Id,
-						FirstName = TicketUser.FirstName,
-						LastName = TicketUser.LastName,
-						Email = TicketUser.Email,
-						ProfilePictureUrl = TicketUser.ProfilePictureUrl ?? "",
-						Role = register.Role
-					};
+				var result = await _userManager.CreateAsync(
+					ticketUser,
+					register.Password);
 
-
-				}
-				else
-				{
+				if(!result.Succeeded)
 					throw new BadCustomException(AuthMessages.UserRegistrationFailed);
-				}
+
+				await _userManager.AddToRoleAsync(ticketUser, register.Role);
+
+				return new RegisterResponse
+				{
+					UserId = ticketUser.Id,
+					FirstName = ticketUser.FirstName,
+					LastName = ticketUser.LastName,
+					Email = ticketUser.Email,
+					ProfilePictureUrl = ticketUser.ProfilePictureUrl ?? string.Empty,
+					Role = register.Role
+				};
 			}
-			catch(BadCustomException ex)
+			catch(BadCustomException)
 			{
-				throw new BadCustomException(ex.Message);
+				throw;
 			}
 			catch(Exception ex)
 			{
 				throw new BadCustomException(ex.Message);
 			}
 		}
-
 
 		public async Task<LoginResponse> Login(LoginRequest login)
 		{
@@ -98,9 +91,7 @@ namespace Ticketing.Application.Services
 				var user = await _userManager.FindByEmailAsync(login.Email);
 
 				if(user == null)
-				{
 					throw new BadCustomException(AuthMessages.UserNotFound);
-				}
 
 				var result = await _signInManager.CheckPasswordSignInAsync(
 					user,
@@ -108,20 +99,21 @@ namespace Ticketing.Application.Services
 					false);
 
 				if(!result.Succeeded)
-				{
 					throw new BadCustomException(AuthMessages.InvalidPassword);
-				}
 
-				TicketUser = user;
-
-				var token = await GenerateToken();
-				var refreshToken = await GenerateRefreshToken();
+				var token = await _tokenService.GenerateAccessTokenAsync(user);
+				var refreshToken = _tokenService.GenerateRefreshToken();
 
 				user.RefreshToken = refreshToken;
 				user.LastLoginTime = DateTime.UtcNow;
-				user.RefreshTokenExpiryTime = DateTime.UtcNow.AddDays(Convert.ToDouble(_config["Jwt:RefreshTokenDurationInDays"]));
+				user.RefreshTokenExpiryTime = DateTime.UtcNow.AddDays(
+					Convert.ToDouble(_config["Jwt:RefreshTokenDurationInDays"]));
 
-				await _userManager.UpdateAsync(user);
+				var updateResult = await _userManager.UpdateAsync(user);
+
+				if(!updateResult.Succeeded)
+					throw new BadCustomException(AuthMessages.UserLoginFailed);
+
 				var roles = await _userManager.GetRolesAsync(user);
 
 				return new LoginResponse
@@ -134,9 +126,9 @@ namespace Ticketing.Application.Services
 					Role = roles.FirstOrDefault()
 				};
 			}
-			catch(BadCustomException ex)
+			catch(BadCustomException)
 			{
-				throw new BadCustomException(ex.Message);
+				throw;
 			}
 			catch(Exception ex)
 			{
@@ -144,18 +136,21 @@ namespace Ticketing.Application.Services
 			}
 		}
 
-
 		public async Task<RefreshTokenResponse> RefreshToken(RefreshTokenRequest request)
 		{
 			try
 			{
-
 				var user = await _userManager.FindByIdAsync(request.UserId);
 
 				if(user == null)
 					throw new BadCustomException(AuthMessages.UserNotFound);
 
-				await GetPrincipalFromExpiredToken(request.Token);
+				var principal = _tokenService.GetPrincipalFromExpiredToken(request.Token);
+
+				var userId = principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+				if(string.IsNullOrWhiteSpace(userId) || userId != user.Id)
+					throw new BadCustomException(AuthMessages.InvalidToken);
 
 				if(user.RefreshToken != request.RefreshToken)
 					throw new BadCustomException(AuthMessages.InvalidRefreshToken);
@@ -163,18 +158,17 @@ namespace Ticketing.Application.Services
 				if(user.RefreshTokenExpiryTime <= DateTime.UtcNow)
 					throw new BadCustomException(AuthMessages.RefreshTokenExpired);
 
-				TicketUser = user;
-
-				var newToken = await GenerateToken();
-
-				var newRefreshToken = await GenerateRefreshToken();
+				var newToken = await _tokenService.GenerateAccessTokenAsync(user);
+				var newRefreshToken = _tokenService.GenerateRefreshToken();
 
 				user.RefreshToken = newRefreshToken;
-				user.RefreshTokenExpiryTime = DateTime.UtcNow.AddDays(7);
+				user.RefreshTokenExpiryTime = DateTime.UtcNow.AddDays(
+					Convert.ToDouble(_config["Jwt:RefreshTokenDurationInDays"]));
 
-				await _userManager.UpdateAsync(user);
+				var updateResult = await _userManager.UpdateAsync(user);
 
-				var roles = await _userManager.GetRolesAsync(user);
+				if(!updateResult.Succeeded)
+					throw new BadCustomException(AuthMessages.TokenGenerationFailed);
 
 				return new RefreshTokenResponse
 				{
@@ -184,9 +178,9 @@ namespace Ticketing.Application.Services
 					RefreshTokenExpiration = user.RefreshTokenExpiryTime
 				};
 			}
-			catch(BadCustomException ex)
+			catch(BadCustomException)
 			{
-				throw new BadCustomException(ex.Message);
+				throw;
 			}
 			catch(Exception ex)
 			{
@@ -211,11 +205,17 @@ namespace Ticketing.Application.Services
 					request.CurrentPassword,
 					request.NewPassword);
 
-				return result.Succeeded;
+				if(!result.Succeeded)
+				{
+					throw new BadCustomException(
+						string.Join(", ", result.Errors.Select(e => e.Description)));
+				}
+
+				return true;
 			}
-			catch(BadCustomException ex)
+			catch(BadCustomException)
 			{
-				throw new BadCustomException(AuthMessages.PasswordChangeFailed);
+				throw;
 			}
 			catch(Exception ex)
 			{
@@ -223,6 +223,42 @@ namespace Ticketing.Application.Services
 			}
 		}
 
+		public async Task<bool> ResetPassword(ResetPasswordRequest request)
+		{
+			try
+			{
+				if(request.NewPassword != request.ConfirmPassword)
+					throw new BadCustomException(AuthMessages.PasswordDoesNotMatch);
+
+				var user = await _userManager.FindByIdAsync(request.UserId);
+
+				if(user == null)
+					throw new BadCustomException(AuthMessages.UserNotFound);
+
+				var token = await _userManager.GeneratePasswordResetTokenAsync(user);
+
+				var result = await _userManager.ResetPasswordAsync(
+					user,
+					token,
+					request.NewPassword);
+
+				if(!result.Succeeded)
+				{
+					throw new BadCustomException(
+						string.Join(", ", result.Errors.Select(e => e.Description)));
+				}
+
+				return true;
+			}
+			catch(BadCustomException)
+			{
+				throw;
+			}
+			catch(Exception ex)
+			{
+				throw new BadCustomException(ex.Message);
+			}
+		}
 
 		public async Task<bool> Logout(string userId)
 		{
@@ -230,11 +266,10 @@ namespace Ticketing.Application.Services
 			{
 				var user = await _userManager.FindByIdAsync(userId);
 
-
 				if(user == null)
 					throw new BadCustomException(AuthMessages.UserNotFound);
 
-				if(user.RefreshToken == null)
+				if(string.IsNullOrWhiteSpace(user.RefreshToken))
 					throw new BadCustomException(AuthMessages.UserAlreadyLoggedOut);
 
 				user.RefreshToken = null;
@@ -242,127 +277,22 @@ namespace Ticketing.Application.Services
 
 				var result = await _userManager.UpdateAsync(user);
 
-				return result.Succeeded;
+				if(!result.Succeeded)
+				{
+					throw new BadCustomException(
+						string.Join(", ", result.Errors.Select(e => e.Description)));
+				}
+
+				return true;
 			}
-			catch(BadCustomException ex)
+			catch(BadCustomException)
 			{
-
-				throw new BadCustomException(ex.Message);
-
+				throw;
 			}
 			catch(Exception ex)
 			{
 				throw new BadCustomException(ex.Message);
 			}
 		}
-
-
-		private async Task<string> GenerateToken()
-		{
-			try
-			{
-				var securityKey = new SymmetricSecurityKey(
-							 Encoding.UTF8.GetBytes(_config["MyCustomSettings:APIKEY"]));
-
-				var credentials = new SigningCredentials(
-					securityKey,
-					SecurityAlgorithms.HmacSha256);
-
-				var roles = await _userManager.GetRolesAsync(TicketUser);
-
-				List<Claim> claims = new()
-					{
-						new Claim(JwtRegisteredClaimNames.Sub, TicketUser.Id),
-						new Claim(JwtRegisteredClaimNames.Email, TicketUser.Email),
-						new Claim(JwtRegisteredClaimNames.UniqueName, TicketUser.UserName),
-						new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
-						new Claim(ClaimTypes.NameIdentifier, TicketUser.Id),
-						new Claim(ClaimTypes.Name, TicketUser.UserName),
-						new Claim(ClaimTypes.Email,TicketUser.Email)
-					};
-
-				foreach(var role in roles)
-				{
-					claims.Add(new Claim(ClaimTypes.Role, role));
-				}
-
-				var token = new JwtSecurityToken(
-					issuer: _config["Jwt:Issuer"],
-					audience: _config["Jwt:Audience"],
-					claims: claims,
-					expires: DateTime.UtcNow.AddMinutes(
-						Convert.ToDouble(_config["Jwt:DurationInMinutes"])),
-					signingCredentials: credentials);
-
-				return new JwtSecurityTokenHandler().WriteToken(token);
-			}
-			catch(BadCustomException ex)
-			{
-				throw new BadCustomException(AuthMessages.TokenGenerationFailed);
-			}
-		}
-
-
-		private async Task<string> GenerateRefreshToken()
-		{
-			try
-			{
-				var randomNumber = new byte[64];
-
-				using var rng = RandomNumberGenerator.Create();
-				rng.GetBytes(randomNumber);
-
-				return Convert.ToBase64String(randomNumber);
-			}
-			catch(BadCustomException ex)
-			{
-				throw new BadCustomException(AuthMessages.RefreshTokenGenerationFailed);
-			}
-
-		}
-
-
-		private async Task<ClaimsPrincipal> GetPrincipalFromExpiredToken(string token)
-		{
-			try
-			{
-				var tokenValidationParameters = new TokenValidationParameters
-				{
-					ValidateAudience = true,
-					ValidateIssuer = true,
-					ValidateIssuerSigningKey = true,
-					ValidateLifetime = false,
-
-					ValidIssuer = _config["Jwt:Issuer"],
-					ValidAudience = _config["Jwt:Audience"],
-
-					IssuerSigningKey = new SymmetricSecurityKey(
-						Encoding.UTF8.GetBytes(_config["MyCustomSettings:APIKEY"]))
-				};
-
-				var tokenHandler = new JwtSecurityTokenHandler();
-
-				var principal = tokenHandler.ValidateToken(
-					token,
-					tokenValidationParameters,
-					out SecurityToken securityToken);
-
-				if(securityToken is not JwtSecurityToken jwt ||
-					!jwt.Header.Alg.Equals(
-						SecurityAlgorithms.HmacSha256,
-						StringComparison.InvariantCultureIgnoreCase))
-				{
-					throw new BadCustomException(AuthMessages.InvalidToken);
-				}
-
-				return principal;
-			}
-			catch(BadCustomException ex)
-			{
-				throw new BadCustomException(AuthMessages.TokenVerificationFailed);
-			}
-		}
-
-
 	}
 }

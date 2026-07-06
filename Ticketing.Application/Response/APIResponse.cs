@@ -1,33 +1,81 @@
 ﻿using System.Net;
+using Ticketing.Application.Constants;
 
 namespace Ticketing.Application.Response
 {
 	public class APIResponse
 	{
-		public HttpStatusCode StatusCode { get; set; }
-
 		public bool IsSuccess { get; set; } = false;
 
-		public string Message { get; set; } = "";
+		public HttpStatusCode StatusCode { get; set; }
 
-		public object data { get; set; }
+		public string Message { get; set; } = string.Empty;
 
-		public List<APIError> Errors { get; set; } = new();
+		public object? Data { get; set; }
 
-		public List<APIWarning> Warnings { get; set; } = new();
+		public List<string> Errors { get; set; } = new();
 
-		public void addError(string error)
+		public List<string> Warnings { get; set; } = new();
+
+		public string? TraceId { get; set; }
+
+		public DateTime Timestamp { get; set; } = DateTime.UtcNow;
+
+		public void AddError(string error)
 		{
-			if(Errors == null)
-				Errors = new List<APIError>();
-			Errors.Add(new APIError(error: error));
+			if(!string.IsNullOrWhiteSpace(error))
+				Errors.Add(error);
 		}
 
-		public void addWarning(string warning)
+		public void AddErrors(IEnumerable<string> errors)
 		{
-			if(Warnings == null)
-				Warnings = new List<APIWarning>();
-			Warnings.Add(new APIWarning(warning: warning));
+			Errors.AddRange(errors);
+		}
+
+		public void AddWarning(string warning)
+		{
+			if(!string.IsNullOrWhiteSpace(warning))
+				Warnings.Add(warning);
+		}
+
+		public void AddWarnings(IEnumerable<string> warnings)
+		{
+			Warnings.AddRange(warnings);
+		}
+
+
+		public static APIResponse Success(object? data, string message,
+			HttpStatusCode statusCode = HttpStatusCode.OK)
+		{
+			return new APIResponse
+			{
+				IsSuccess = true,
+				Data = data,
+				Message = message,
+				StatusCode = statusCode
+			};
+		}
+
+		public static APIResponse Fail(string message,
+			HttpStatusCode statusCode = HttpStatusCode.BadRequest)
+		{
+			return new APIResponse
+			{
+				IsSuccess = false,
+				Message = message,
+				StatusCode = statusCode
+			};
+		}
+
+		public static APIResponse Error(Exception ex)
+		{
+			return new APIResponse
+			{
+				IsSuccess = false,
+				StatusCode = HttpStatusCode.InternalServerError,
+				Message = ApiMessages.InternalServerError,
+				Errors = new List<string> { ex.Message }
+			};
 		}
 	}
 }
