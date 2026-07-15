@@ -19,7 +19,7 @@ namespace Ticketing.Application
 			services.AddScoped(typeof(IPaginationService<,>), typeof(PaginationService<,>));
 
 			services.AddScoped<IAuthService, AuthService>();
-			//services.AddScoped<IUserService, UserService>();
+			services.AddScoped<IUserService, UserService>();
 			services.AddScoped<IImageService, ImageService>();
 			services.AddScoped<ITokenService, TokenService>();
 

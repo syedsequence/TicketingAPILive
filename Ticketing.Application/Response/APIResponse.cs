@@ -44,7 +44,7 @@ namespace Ticketing.Application.Response
 		}
 
 
-		public static APIResponse Success(object? data, string message,
+		public static APIResponse Success(object data, string message,
 			HttpStatusCode statusCode = HttpStatusCode.OK)
 		{
 			return new APIResponse
